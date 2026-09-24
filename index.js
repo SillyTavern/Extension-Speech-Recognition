@@ -402,7 +402,7 @@ function loadSttProvider(provider) {
  * @param {JQuery} micButton - The jQuery object of the microphone button.
  */
 function activateMicIcon(micButton) {
-    micButton.toggleClass('fa-microphone fa-microphone-slash');
+    micButton.removeClass('fa-microphone').addClass('fa-microphone-slash');
     micButton.prop('title', 'Click to end and transcribe');
 }
 
@@ -411,7 +411,7 @@ function activateMicIcon(micButton) {
  * @param {JQuery} micButton - The jQuery object of the microphone button.
  */
 function deactivateMicIcon(micButton) {
-    micButton.toggleClass('fa-microphone fa-microphone-slash');
+    micButton.removeClass('fa-microphone-slash').addClass('fa-microphone');
     micButton.prop('title', 'Click to speak');
 }
 
