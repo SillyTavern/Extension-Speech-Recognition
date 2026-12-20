@@ -284,30 +284,42 @@ function loadNavigatorAudioRecording() {
             });
 
             mediaRecorder.onstop = async function () {
-                console.debug(DEBUG_PREFIX + 'data available after MediaRecorder.stop() called: ', audioChunks.length, ' chunks');
-                const audioBlob = new Blob(audioChunks, { type: 'audio/webm;codecs=opus' });
-                const arrayBuffer = await audioBlob.arrayBuffer();
+                // `this` is the recorder that stopped; the global can be replaced while we await (e.g. provider switch).
+                const recorder = this;
+                try {
+                    console.debug(DEBUG_PREFIX + 'data available after MediaRecorder.stop() called: ', audioChunks.length, ' chunks');
+                    const audioBlob = new Blob(audioChunks, { type: 'audio/webm;codecs=opus' });
+                    const arrayBuffer = await audioBlob.arrayBuffer();
 
-                // Use AudioContext to decode our array buffer into an audio buffer
-                const audioContext = new AudioContext();
-                const audioBuffer = await audioContext.decodeAudioData(arrayBuffer);
-                audioChunks = [];
+                    // Use AudioContext to decode our array buffer into an audio buffer
+                    const audioContext = new AudioContext();
+                    const audioBuffer = await audioContext.decodeAudioData(arrayBuffer);
+                    audioChunks = [];
 
-                const wavBlob = await convertAudioBufferToWavBlob(audioBuffer);
-                const transcript = await sttProvider.processAudio(wavBlob);
+                    const wavBlob = await convertAudioBufferToWavBlob(audioBuffer);
+                    const transcript = await sttProvider.processAudio(wavBlob);
 
-                console.debug(DEBUG_PREFIX + 'received transcript:', transcript);
-                processTranscript(transcript);
-
-                // If voice activation is OFF, release mic after each recording
-                if (!extension_settings.speech_recognition.voiceActivationEnabled) {
-                    try {
-                        mediaRecorder.stream.getTracks().forEach(t => t.stop());
-                    } catch (e) {
-                        console.error(DEBUG_PREFIX + 'error stopping media stream tracks:', e);
+                    console.debug(DEBUG_PREFIX + 'received transcript:', transcript);
+                    processTranscript(transcript);
+                } catch (error) {
+                    // Most providers toast HTTP errors before throwing, but network and decode failures are only
+                    // logged here. The catch exists so the mic cleanup below always runs.
+                    console.error(DEBUG_PREFIX + 'transcription failed:', error);
+                    audioChunks = [];
+                } finally {
+                    // If voice activation is OFF, release mic after each recording.
+                    // Skip if the provider was switched meanwhile (the recorder was already torn down and the mic
+                    // button belongs to the new provider), or if the user started a new recording on this recorder
+                    // while we were transcribing (that recording's own onstop will clean up).
+                    if (!extension_settings.speech_recognition.voiceActivationEnabled && mediaRecorder === recorder && recorder.state === 'inactive') {
+                        try {
+                            recorder.stream.getTracks().forEach(t => t.stop());
+                        } catch (e) {
+                            console.error(DEBUG_PREFIX + 'error stopping media stream tracks:', e);
+                        }
+                        mediaRecorder = null;
+                        micButton.off('click').on('click', micClickHandler);
                     }
-                    mediaRecorder = null;
-                    micButton.off('click').on('click', micClickHandler);
                 }
             };
 
@@ -402,7 +414,7 @@ function loadSttProvider(provider) {
  * @param {JQuery} micButton - The jQuery object of the microphone button.
  */
 function activateMicIcon(micButton) {
-    micButton.toggleClass('fa-microphone fa-microphone-slash');
+    micButton.removeClass('fa-microphone').addClass('fa-microphone-slash');
     micButton.prop('title', 'Click to end and transcribe');
 }
 
@@ -411,7 +423,7 @@ function activateMicIcon(micButton) {
  * @param {JQuery} micButton - The jQuery object of the microphone button.
  */
 function deactivateMicIcon(micButton) {
-    micButton.toggleClass('fa-microphone fa-microphone-slash');
+    micButton.removeClass('fa-microphone-slash').addClass('fa-microphone');
     micButton.prop('title', 'Click to speak');
 }
 
